@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Allow cleartext HTTP traffic so users can connect to self-hosted LAN bark-server
+  or internal webhook endpoints (e.g., http://192.168.x.x:8080).
+  Use HTTPS with optional Bark AES end-to-end encryption whenever forwarding over public networks.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

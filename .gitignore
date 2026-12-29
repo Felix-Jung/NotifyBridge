@@ -1,0 +1,45 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+build/
+**/build/
+
+# Gradle & Kotlin cache
+.gradle/
+.kotlin/
+gradle-app.setting
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration & design workspace files
+local.properties
+*.stitch
+
+# Android Studio / IntelliJ IDEA
+*.iml
+.idea/
+.navigation/
+captures/
+.cxx/
+*.hprof
+
+# Keystore files
+*.jks
+*.keystore
+keystore.properties
+
+# macOS / Windows
+.DS_Store
+Thumbs.db

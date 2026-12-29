@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">通知流转</string>
+    <string name="notification_listener_label">通知流转监听服务</string>
+    <string name="keepalive_channel_name">后台保活服务</string>
+    <string name="keepalive_channel_desc">保持通知监听服务在后台持续运行，确保跨设备通知实时送达</string>
+    <string name="keepalive_notification_title">通知流转正在运行</string>
+    <string name="keepalive_notification_text">实时监听并流转手机通知</string>
+</resources>
