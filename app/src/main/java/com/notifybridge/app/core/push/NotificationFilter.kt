@@ -14,9 +14,17 @@ class NotificationFilter(
     private val lock = Any()
     private val recentSignatures = LinkedHashMap<String, Long>()
 
-    fun shouldForward(event: NotificationEvent, settings: AppSettings): FilterDecision {
+    fun shouldForward(
+        event: NotificationEvent,
+        settings: AppSettings,
+        isScreenOn: Boolean = false,
+    ): FilterDecision {
         if (!settings.forwardingEnabled) {
             return FilterDecision.Drop("总转发开关已关闭")
+        }
+
+        if (settings.onlyWhenScreenOff && isScreenOn) {
+            return FilterDecision.Drop("当前处于亮屏状态，已按「仅息屏时流转」跳过")
         }
 
         if (settings.ignoreOngoing && event.isOngoing) {
@@ -72,6 +80,18 @@ class NotificationFilter(
     fun clearHistory() {
         synchronized(lock) {
             recentSignatures.clear()
+        }
+    }
+
+    companion object {
+        private val MASKED_PLACEHOLDER_REGEX = Regex(
+            """(?i)(\*{4,}|•{4,}|●{4,}|敏感通知|敏感内容|内容已隐藏|验证码已隐藏|sensitive\s+notification|contents?\s+hidden)""",
+        )
+
+        /** 检测通知文本是否被国产 ROM 或 Android 15 脱敏打码成星号/占位提示。 */
+        fun isMaskedNotification(title: String, body: String): Boolean {
+            val combined = "$title\n$body"
+            return MASKED_PLACEHOLDER_REGEX.containsMatchIn(combined)
         }
     }
 }

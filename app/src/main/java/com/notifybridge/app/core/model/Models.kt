@@ -103,7 +103,9 @@ data class ChannelConfig(
 @Serializable
 data class AppSettings(
     val forwardingEnabled: Boolean = true,
+    val onlyWhenScreenOff: Boolean = false,
     val ignoreOngoing: Boolean = true,
+    val smsDirectForwardEnabled: Boolean = false,
     val dedupeWindowSeconds: Int = 3,
     val globalFilterMode: FilterMode = FilterMode.BLOCKLIST,
     val globalFilteredPackages: Set<String> = setOf("com.android.systemui", "com.notifybridge.app"),
@@ -119,6 +121,9 @@ data class AppSettings(
     val receiveServerUrl: String = DEFAULT_RELAY_SERVER_URL,
     val receiveTopic: String = "",
     val receiveSecretKey: String = "",
+    val autoCheckUpdate: Boolean = true,
+    val lastUpdateCheckMillis: Long = 0L,
+    val ignoredUpdateTag: String = "",
 )
 
 @Serializable

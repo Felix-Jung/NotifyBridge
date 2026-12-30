@@ -31,6 +31,7 @@ class PushDispatcher(
     private val baseRetryDelayMs: Long = 1500L,
     private val deliveryGuard: DeliveryGuard = DeliveryGuard.None,
     private val deviceNameProvider: () -> String = { "" },
+    private val isScreenOnProvider: () -> Boolean = { false },
 ) {
     private val started = AtomicBoolean(false)
     private val eventChannel = Channel<NotificationEvent>(
@@ -43,7 +44,7 @@ class PushDispatcher(
         scope.launch {
             for (event in eventChannel) {
                 val settings = repository.settings.value
-                val decision = filter.shouldForward(event, settings)
+                val decision = filter.shouldForward(event, settings, isScreenOn = isScreenOnProvider())
                 if (decision is FilterDecision.Drop) {
                     continue
                 }

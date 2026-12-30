@@ -7,6 +7,7 @@
 
 <p>
   <img alt="Android API 26+" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white" />
+  <a href="https://github.com/Felix-Jung/NotifyBridge/actions/workflows/build-apk.yml"><img alt="Android CI" src="https://github.com/Felix-Jung/NotifyBridge/actions/workflows/build-apk.yml/badge.svg" /></a>
   <img alt="Kotlin 2.3" src="https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white" />
   <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-Liquid%20Glass-4285F4?logo=jetpackcompose&logoColor=white" />
   <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-blue" />
@@ -23,13 +24,16 @@
 - **多设备同绑轻松区分**
   - 支持在「设置 → 本机标识」自定义本机名称（留空自动读取设备型号/系统名）。
   - 推送标题自动添加 `[设备名]` 前缀，Bark 通知分组 `group` 默认按**设备名**归类（支持按设备 / 按应用 / 不分组三档切换），Webhook 同步提供 `{{device}}` 变量。
-- **智能验证码提取**
+- **智能验证码提取与国产 ROM 防打码**
   - 自动识别中英文短信/App 通知中的一次性验证码（支持 `【123456】`、`G-482910`、括号备注、英文 `code is ...` 等常见格式，过滤金额/日期/尾号误判）。
+  - 针对国产定制安卓将验证码通知打码成 `******` 的问题，提供可选的 **「短信直读补全（防星号）」** 开关（直接读取原始未打码短信全文并自动抑制重复打码通知），内置分品牌 ROM 防打码排查指引。
   - Bark 端自动突出标题、写入 `copy` / `autoCopy` 并可选自动提升为 `timeSensitive`；安卓接收端自动挂载「复制验证码」通知操作按钮。
 - **现代液态玻璃 UI（双主题）**
   - 集成官方 [`Kyant0/AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass) 底部可拖拽折射液态玻璃 Dock 栏 + 浅色极简瓷白 / 深色曜石暗夜双主题。
   - 应用筛选弹窗展示真实应用图标并带内存缓存；支持隐藏后台保活常驻通知图标。
-- **可靠送达与隐私安全**
+- **可靠送达、场景控制与自动更新**
+  - 支持 **「仅息屏时流转」** 开关（亮屏用手机时不推送，息屏后自动转发）。
+  - 对接 GitHub Releases 自动检测更新，支持应用内带进度条下载 APK 并一键调起系统安装器。
   - 有界异步队列 + 多通道并发投递 + 指数退避重试 + `PARTIAL_WAKE_LOCK` 息屏投递保护 + 滑动窗口去重 + 关键词黑名单。
   - 全局禁用系统云备份（`android:allowBackup="false"`），支持本地导出/导入 JSON 配置迁移。
 
@@ -101,7 +105,14 @@ RelayReceiverManager (接收端)  ──▶ WebSocket 长连接监听 + 自动�
   gradle :app:testDebugUnitTest :app:assembleRelease
   ```
   输出路径：`app/build/outputs/apk/release/app-release.apk`。
-- **GitHub Actions 自动构建**：已内置 [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)，推送或手动触发即可自动运行单元测试并产出 Release APK。
+- **GitHub Actions 自动构建与发版**：
+  - **日常 CI（[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)）**：每次推送到 `main`、提 PR 或手动触发时，自动执行单元测试、`lintVitalRelease`、构建 Release + Debug APK、生成 SHA-256 校验值并在 Actions Summary 展示，产物保留 14 天。
+  - **Tag 自动发版（[`.github/workflows/release.yml`](.github/workflows/release.yml)）**：推送 `v*` 标签（例如 `git tag v1.2.0 && git push origin v1.2.0`）或在 Actions 页手动输入版本号运行，自动测试打包并创建 GitHub Release，附带 `NotifyBridge-<tag>-release.apk` 与 `.sha256` 校验文件。
+  - **可选正式签名**：默认使用 debug keystore（开箱即用）；如需在 CI 中使用正式签名证书，只需在仓库 **Settings → Secrets and variables → Actions** 中配置以下 4 个 Secret，工作流会自动启用正式签名：
+    - `RELEASE_KEYSTORE_BASE64`（`base64 -i your.jks | tr -d '\n'`）
+    - `RELEASE_KEYSTORE_PASSWORD`
+    - `RELEASE_KEY_ALIAS`
+    - `RELEASE_KEY_PASSWORD`
 
 ---
 

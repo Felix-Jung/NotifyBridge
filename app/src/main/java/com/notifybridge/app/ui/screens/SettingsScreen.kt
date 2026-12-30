@@ -3,6 +3,8 @@ package com.notifybridge.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -37,12 +39,16 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -67,12 +73,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.notifybridge.app.BuildConfig
 import com.notifybridge.app.core.model.AppSettings
 import com.notifybridge.app.core.model.ExportConfig
 import com.notifybridge.app.core.model.FilterMode
 import com.notifybridge.app.core.model.ThemeMode
 import com.notifybridge.app.core.util.DEFAULT_RELAY_SERVER_URL
 import com.notifybridge.app.core.util.RelayCrypto
+import com.notifybridge.app.core.util.UpdateChecker
 import com.notifybridge.app.service.KeepAliveService
 import com.notifybridge.app.service.ReceiveSnapshot
 import com.notifybridge.app.service.ReceiveStatus
@@ -89,6 +97,7 @@ import com.notifybridge.app.ui.theme.bridgeColors
 import com.notifybridge.app.util.DeviceInfoHelper
 import com.notifybridge.app.util.InstalledAppInfo
 import com.notifybridge.app.util.PermissionHelper
+import com.notifybridge.app.util.PermissionStatus
 import com.notifybridge.app.util.QrCodeHelper
 import com.notifybridge.app.util.RomKeepAliveTip
 
@@ -96,10 +105,12 @@ import com.notifybridge.app.util.RomKeepAliveTip
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    permissionStatus: PermissionStatus,
     receiveSnapshot: ReceiveSnapshot,
     romTip: RomKeepAliveTip,
     installedApps: List<InstalledAppInfo>,
     isLoadingApps: Boolean,
+    isCheckingUpdate: Boolean,
     onLoadInstalledApps: (Boolean) -> Unit,
     onUpdateThemeMode: (ThemeMode) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
@@ -110,6 +121,10 @@ fun SettingsScreen(
     onRegenerateReceivePairing: () -> Unit,
     onUpdateReceiveServerUrl: (String) -> Unit,
     onReconnectReceiver: () -> Unit,
+    onToggleSmsDirectForward: (Boolean) -> Unit,
+    onRequestReceiveSms: () -> Unit,
+    onToggleAutoCheckUpdate: (Boolean) -> Unit,
+    onCheckUpdateNow: () -> Unit,
     onExportConfigJson: () -> String,
     onImportConfigJson: (String) -> Result<ExportConfig>,
     onShowMessage: (String) -> Unit,
@@ -641,6 +656,34 @@ fun SettingsScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("仅息屏时流转", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text(
+                                "亮屏使用手机时不转发，息屏后才推送到目标设备",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = settings.onlyWhenScreenOff,
+                            onCheckedChange = { checked ->
+                                onUpdateSettings { it.copy(onlyWhenScreenOff = checked) }
+                                onShowMessage(
+                                    if (checked) "已开启「仅息屏时流转」，亮屏使用手机时不再推送"
+                                    else "已关闭「仅息屏时流转」，亮屏息屏都会实时转发",
+                                )
+                            },
+                            colors = bentoSwitchColors(),
+                        )
+                    }
+
+                    BentoDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedTextField(
@@ -781,6 +824,107 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.textPrimary,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 1.5: 验证码防打码（国产 ROM 专治星号）
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("验证码防打码", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        StatusPill(
+                            text = if (permissionStatus.receiveSmsGranted) "短信权限已授" else "未授短信权限",
+                            containerColor = if (permissionStatus.receiveSmsGranted) c.successContainer else c.innerSurface,
+                            contentColor = if (permissionStatus.receiveSmsGranted) c.successText else c.textSecondary,
+                            icon = Icons.Rounded.Sms,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("短信直读补全（防星号）", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text(
+                                "绕过国产系统通知栏把验证码替换成 ******，直接读取原始短信全文并自动抑制重复打码通知",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = settings.smsDirectForwardEnabled && permissionStatus.receiveSmsGranted,
+                            onCheckedChange = { checked ->
+                                if (checked && !permissionStatus.receiveSmsGranted) {
+                                    onRequestReceiveSms()
+                                } else {
+                                    onToggleSmsDirectForward(checked)
+                                }
+                            },
+                            colors = bentoSwitchColors(),
+                        )
+                    }
+
+                    if (romTip.otpUnmaskSteps.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = c.innerSurface,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    text = "${romTip.brandName} 解除星号打码指南",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = c.textPrimary,
+                                )
+                                romTip.otpUnmaskSteps.forEachIndexed { idx, step ->
+                                    Text(
+                                        text = "${idx + 1}. $step",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.textSecondary,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { PermissionHelper.openAppDetailsSettings(context) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = c.cardSurface,
+                                    ) {
+                                        Text(
+                                            text = "打开应用权限设置",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (c.isDark) c.accentCyan else c.primary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1052,6 +1196,128 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "导入配置 JSON",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 4: 关于与自动更新
+        item {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("关于与更新", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        StatusPill(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            containerColor = c.primaryContainer,
+                            contentColor = c.onPrimaryContainer,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("启动时自动检测更新", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text(
+                                "自动检查 GitHub Releases 新版本（每 12 小时静默检查一次）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = settings.autoCheckUpdate,
+                            onCheckedChange = onToggleAutoCheckUpdate,
+                            colors = bentoSwitchColors(),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = onCheckUpdateNow,
+                            enabled = !isCheckingUpdate,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.heroActionContainer,
+                                contentColor = c.heroActionContent,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = c.heroActionContent,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCheckingUpdate) "检查中…" else "检查更新",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.REPO_URL)),
+                                        )
+                                    }
+                                },
+                            shape = RoundedCornerShape(999.dp),
+                            color = c.innerSurface,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInBrowser,
+                                    contentDescription = null,
+                                    tint = c.textPrimary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "GitHub 仓库",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.textPrimary,
                                 )

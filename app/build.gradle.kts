@@ -12,11 +12,26 @@ android {
         applicationId = "com.notifybridge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+        val ksPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+        val keyAliasEnv = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+        val keyPasswordEnv = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+        if (ksPath != null && ksPassword != null && keyAliasEnv != null && keyPasswordEnv != null && file(ksPath).exists()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
         }
     }
 
@@ -27,9 +42,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use local debug keystore so the R8-optimized release APK can install directly
-            // and upgrade existing debug installs in place without losing configured channels.
-            signingConfig = signingConfigs.getByName("debug")
+            // Prefer explicit release keystore when provided (e.g. GitHub Actions Secrets),
+            // otherwise fall back to debug keystore so local builds install directly in place.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -44,6 +59,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

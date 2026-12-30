@@ -36,6 +36,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val receiveSmsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (granted) {
+            viewModel.setSmsDirectForwardEnabled(true)
+        } else {
+            viewModel.showMessage("未授予短信权限，无法启用短信直读防打码")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -84,9 +95,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(Unit) {
+                    viewModel.checkForUpdates(manual = false)
+                }
+
                 NotifyBridgeRoot(
                     viewModel = viewModel,
                     onRequestPostNotifications = { requestPostNotificationsPermission() },
+                    onRequestReceiveSms = { receiveSmsLauncher.launch(Manifest.permission.RECEIVE_SMS) },
                 )
             }
         }

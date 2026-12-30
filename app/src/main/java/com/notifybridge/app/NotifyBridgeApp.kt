@@ -1,6 +1,7 @@
 package com.notifybridge.app
 
 import android.app.Application
+import android.os.PowerManager
 import com.notifybridge.app.core.push.NotificationFilter
 import com.notifybridge.app.core.push.PushChannelRegistry
 import com.notifybridge.app.core.push.PushDispatcher
@@ -61,6 +62,10 @@ class NotifyBridgeApp : Application() {
             deliveryGuard = WakeLockDeliveryGuard(this),
             deviceNameProvider = {
                 DeviceInfoHelper.resolveDeviceName(repository.settings.value.deviceName, this)
+            },
+            isScreenOnProvider = {
+                val pm = getSystemService(PowerManager::class.java)
+                pm?.isInteractive == true
             },
         )
         dispatcher.start()

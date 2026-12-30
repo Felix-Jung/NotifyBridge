@@ -1,13 +1,26 @@
-name: Build Android APK
+name: Android CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  build-and-test:
+    name: 测试与构建 APK
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -24,12 +37,72 @@ jobs:
         with:
           gradle-version: "9.3.0"
 
-      - name: Run unit tests and assemble Release APK
-        run: gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
+      - name: Prepare optional release keystore
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
-      - name: Upload Release APK
+      - name: Run unit tests, lint, and assemble Release & Debug APKs
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          gradle :app:testDebugUnitTest :app:lintVitalRelease :app:assembleRelease :app:assembleDebug --stacktrace
+
+      - name: Compute checksums and write summary
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/NotifyBridge-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/NotifyBridge-debug.apk
+          (cd dist && sha256sum NotifyBridge-release.apk NotifyBridge-debug.apk > SHA256SUMS.txt)
+
+          RELEASE_SIZE=$(du -h dist/NotifyBridge-release.apk | cut -f1)
+          DEBUG_SIZE=$(du -h dist/NotifyBridge-debug.apk | cut -f1)
+          SIGN_MODE=$([ -n "${RELEASE_KEYSTORE_PATH:-}" ] && echo "正式签名（Secrets）" || echo "默认调试签名")
+
+          {
+            echo "### NotifyBridge 构建完成"
+            echo ""
+            echo "| 产物 | 大小 | 签名方式 |"
+            echo "| :--- | :---: | :--- |"
+            echo "| \`NotifyBridge-release.apk\` | ${RELEASE_SIZE} | ${SIGN_MODE} |"
+            echo "| \`NotifyBridge-debug.apk\` | ${DEBUG_SIZE} | 调试签名 |"
+            echo ""
+            echo "**SHA-256 校验值**"
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release APK & checksums
         uses: actions/upload-artifact@v4
         with:
           name: NotifyBridge-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: |
+            dist/NotifyBridge-release.apk
+            dist/SHA256SUMS.txt
+          retention-days: 14
           if-no-files-found: error
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotifyBridge-debug-apk
+          path: dist/NotifyBridge-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+          if-no-files-found: ignore

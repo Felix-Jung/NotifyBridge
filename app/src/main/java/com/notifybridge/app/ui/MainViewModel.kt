@@ -3,6 +3,7 @@ package com.notifybridge.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.notifybridge.app.BuildConfig
 import com.notifybridge.app.NotifyBridgeApp
 import com.notifybridge.app.core.model.AndroidRelayConfig
 import com.notifybridge.app.core.model.AppSettings
@@ -15,6 +16,8 @@ import com.notifybridge.app.core.model.NotificationEvent
 import com.notifybridge.app.core.model.ThemeMode
 import com.notifybridge.app.core.util.DEFAULT_RELAY_SERVER_URL
 import com.notifybridge.app.core.util.RelayCrypto
+import com.notifybridge.app.core.util.ReleaseInfo
+import com.notifybridge.app.core.util.UpdateChecker
 import com.notifybridge.app.service.KeepAliveService
 import com.notifybridge.app.service.NotifyListenerService
 import com.notifybridge.app.service.ReceiveSnapshot
@@ -62,6 +65,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<ReleaseInfo?>(null)
+    val availableUpdate: StateFlow<ReleaseInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow<Float?>(null)
+    val updateDownloadProgress: StateFlow<Float?> = _updateDownloadProgress.asStateFlow()
 
     fun consumeBannerMessage() {
         _bannerMessage.value = null
@@ -270,6 +282,101 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showMessage("已保存配对「$channelName」，测试异常：${e.message ?: "未知错误"}")
             } finally {
                 _testingChannelId.value = null
+            }
+        }
+    }
+
+    fun setSmsDirectForwardEnabled(enabled: Boolean) {
+        repository.updateSettings { it.copy(smsDirectForwardEnabled = enabled) }
+        showMessage(
+            if (enabled) "已开启短信直读防打码（小米等机型请同步允许「通知类短信」）"
+            else "已关闭短信直读防打码",
+        )
+    }
+
+    fun setAutoCheckUpdate(enabled: Boolean) {
+        repository.updateSettings { it.copy(autoCheckUpdate = enabled) }
+        showMessage(if (enabled) "已开启启动时自动检测更新" else "已关闭自动检测更新")
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        if (_isCheckingUpdate.value) return
+        val currentSettings = settings.value
+        val now = System.currentTimeMillis()
+        if (!manual) {
+            if (!currentSettings.autoCheckUpdate) return
+            if (now - currentSettings.lastUpdateCheckMillis < UpdateChecker.AUTO_CHECK_INTERVAL_MS) return
+        }
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            try {
+                val result = UpdateChecker.checkLatestRelease(
+                    httpClient = app.httpClient,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                )
+                repository.updateSettings { it.copy(lastUpdateCheckMillis = System.currentTimeMillis()) }
+                result.onSuccess { release ->
+                    if (release == null) {
+                        if (manual) {
+                            showMessage("当前已是最新版本（v${BuildConfig.VERSION_NAME}）")
+                        }
+                    } else if (!manual && release.tagName == settings.value.ignoredUpdateTag) {
+                        // Silently skip version explicitly ignored by the user
+                    } else {
+                        _availableUpdate.value = release
+                    }
+                }.onFailure { err ->
+                    if (manual) {
+                        showMessage("检查更新失败：${err.message ?: "请检查网络连接"}")
+                    }
+                }
+            } finally {
+                _isCheckingUpdate.value = false
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _availableUpdate.value = null
+    }
+
+    fun ignoreUpdateVersion(tagName: String) {
+        repository.updateSettings { it.copy(ignoredUpdateTag = tagName) }
+        _availableUpdate.value = null
+        showMessage("已忽略版本 $tagName 的提醒")
+    }
+
+    fun downloadAndInstallUpdate(release: ReleaseInfo) {
+        if (_updateDownloadProgress.value != null) return
+        val url = release.apkDownloadUrl
+        if (url.isNullOrBlank()) {
+            showMessage("该版本未附带直链 APK，请点「浏览器打开」前往 Release 下载")
+            return
+        }
+        viewModelScope.launch {
+            _updateDownloadProgress.value = 0f
+            try {
+                val fileResult = UpdateChecker.downloadApk(
+                    context = getApplication(),
+                    httpClient = app.httpClient,
+                    downloadUrl = url,
+                    fileName = release.apkFileName ?: "NotifyBridge-${release.tagName}-release.apk",
+                    onProgress = { progress -> _updateDownloadProgress.value = progress },
+                )
+                fileResult.onSuccess { apkFile ->
+                    val launched = runCatching {
+                        UpdateChecker.launchApkInstaller(getApplication(), apkFile)
+                    }.getOrDefault(false)
+                    if (launched) {
+                        showMessage("下载完成，已打开系统安装界面")
+                    } else {
+                        showMessage("请先允许「安装未知应用」权限，授权后再次点击即可安装")
+                    }
+                }.onFailure { err ->
+                    showMessage("下载失败：${err.message ?: "网络异常"}，可改点「浏览器打开」")
+                }
+            } finally {
+                _updateDownloadProgress.value = null
             }
         }
     }

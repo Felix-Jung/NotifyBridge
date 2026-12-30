@@ -6,11 +6,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.notifybridge.app.NotifyBridgeApp
 import com.notifybridge.app.core.model.NotificationEvent
+import com.notifybridge.app.core.push.NotificationFilter
+import com.notifybridge.app.receiver.SmsInterceptReceiver
+import com.notifybridge.app.util.PermissionHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,11 +70,24 @@ class NotifyListenerService : NotificationListenerService() {
             Notification.EXTRA_SUB_TEXT,
             Notification.EXTRA_SUMMARY_TEXT,
         ).ifEmpty {
+            extractTextLines(extras)
+        }.ifEmpty {
             notification.tickerText?.toString()?.trim().orEmpty()
         }
 
         if (title.isBlank() && body.isBlank()) return
         if (!NotifyBridgeApp.isInitialized) return
+
+        // 当用户启用「短信直读防打码」且具备短信权限时，跳过短信 App 弹出的星号打码通知或重复通知，
+        // 统一由 SmsInterceptReceiver 直接转发原始未打码全文。
+        val currentSettings = NotifyBridgeApp.instance.repository.settings.value
+        if (currentSettings.smsDirectForwardEnabled &&
+            PermissionHelper.isReceiveSmsGranted(this) &&
+            isSmsAppPackage(sourcePackage) &&
+            (SmsInterceptReceiver.hasRecentDirectSms() || NotificationFilter.isMaskedNotification(title, body))
+        ) {
+            return
+        }
 
         val event = NotificationEvent(
             id = UUID.randomUUID().toString(),
@@ -95,6 +112,18 @@ class NotifyListenerService : NotificationListenerService() {
             }
         }
         return ""
+    }
+
+    private fun extractTextLines(extras: Bundle?): String {
+        val lines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) ?: return ""
+        return lines.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            .joinToString("\n")
+    }
+
+    private fun isSmsAppPackage(pkg: String): Boolean {
+        if (pkg in SmsInterceptReceiver.KNOWN_SMS_PACKAGES) return true
+        val defaultSms = runCatching { Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
+        return !defaultSms.isNullOrBlank() && pkg == defaultSms
     }
 
     private fun resolveAppName(targetPackage: String): String {
