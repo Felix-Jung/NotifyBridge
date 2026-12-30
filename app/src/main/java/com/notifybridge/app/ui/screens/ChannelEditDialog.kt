@@ -1,7 +1,11 @@
 package com.notifybridge.app.ui.screens
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -70,6 +75,7 @@ import com.notifybridge.app.core.util.DEFAULT_RELAY_SERVER_URL
 import com.notifybridge.app.core.util.RelayCrypto
 import com.notifybridge.app.core.util.WebhookPreset
 import com.notifybridge.app.core.util.WebhookPresets
+import com.notifybridge.app.ui.QrScanActivity
 import com.notifybridge.app.ui.components.AppPickerDialog
 import com.notifybridge.app.ui.theme.BentoDivider
 import com.notifybridge.app.ui.theme.LiquidDialogSurface
@@ -194,11 +200,26 @@ fun ChannelEditDialog(
             relayServerUrl = parsed.serverUrl
             relayTopic = parsed.topic
             relaySecretKey = parsed.secretKey
+            if (parsed.deviceName.isNotBlank() && (name == "另一台安卓手机" || name.isBlank())) {
+                name = parsed.deviceName
+            }
             relayPairingNotice = "已解析配对码，中继地址与加密密钥已自动填入"
             formError = null
         }.onFailure { err ->
             relayPairingNotice = null
             formError = err.message ?: "配对码解析失败"
+        }
+    }
+
+    val dialogScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanned = result.data?.getStringExtra(QrScanActivity.EXTRA_QR_CONTENT).orEmpty()
+            if (scanned.isNotBlank()) {
+                relayPairingInput = scanned
+                applyPairingCode(scanned)
+            }
         }
     }
 
@@ -821,34 +842,48 @@ fun ChannelEditDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "在收通知的安卓机打开「设置 → 本机接收（收发一体）」复制配对码，粘贴到这里即可自动完成绑定。",
+                                    text = "对准收通知安卓机「设置 → 本机接收」里的二维码直接扫描，或粘贴 NB1 配对码自动填入。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                 )
 
-                                OutlinedTextField(
-                                    value = relayPairingInput,
-                                    onValueChange = { value ->
-                                        relayPairingInput = value
-                                        if (value.trim().startsWith(RelayCrypto.PAIRING_PREFIX, ignoreCase = true)) {
-                                            applyPairingCode(value)
-                                        }
-                                    },
-                                    label = { Text("粘贴配对码（NB1:...）") },
-                                    placeholder = { Text("NB1:eyJzIjoiaHR0cHM6Ly9udGZ5LnNoIi...") },
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = bentoDialogTextFieldColors(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Surface(
                                         modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                dialogScanLauncher.launch(Intent(context, QrScanActivity::class.java))
+                                            },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = c.heroActionContainer,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.QrCodeScanner,
+                                                contentDescription = null,
+                                                tint = c.heroActionContent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = "扫二维码",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = c.heroActionContent,
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
                                             .clip(RoundedCornerShape(999.dp))
                                             .clickable {
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -864,9 +899,9 @@ fun ChannelEditDialog(
                                         color = c.primaryContainer,
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.Center,
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.ContentPaste,
@@ -874,14 +909,32 @@ fun ChannelEditDialog(
                                                 tint = c.onPrimaryContainer,
                                                 modifier = Modifier.size(15.dp),
                                             )
+                                            Spacer(modifier = Modifier.width(5.dp))
                                             Text(
-                                                text = "从剪贴板粘贴并解析",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                text = "粘贴配对码",
+                                                style = MaterialTheme.typography.labelLarge,
                                                 color = c.onPrimaryContainer,
                                             )
                                         }
                                     }
                                 }
+
+                                OutlinedTextField(
+                                    value = relayPairingInput,
+                                    onValueChange = { value ->
+                                        relayPairingInput = value
+                                        if (value.trim().startsWith(RelayCrypto.PAIRING_PREFIX, ignoreCase = true)) {
+                                            applyPairingCode(value)
+                                        }
+                                    },
+                                    label = { Text("或手动粘贴配对码（NB1:...）") },
+                                    placeholder = { Text("NB1:eyJzIjoiaHR0cHM6Ly9udGZ5LnNoIi...") },
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = bentoDialogTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
 
                                 relayPairingNotice?.let { notice ->
                                     Text(

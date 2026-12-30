@@ -1,5 +1,9 @@
 package com.notifybridge.app.ui
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -73,6 +78,7 @@ fun NotifyBridgeRoot(
     onRequestPostNotifications: () -> Unit,
 ) {
     val c = bridgeColors
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val logs by viewModel.logs.collectAsState()
@@ -89,6 +95,17 @@ fun NotifyBridgeRoot(
     val pagerState = rememberPagerState(initialPage = 0) { AppTab.entries.size }
     val pagerScope = rememberCoroutineScope()
     var editorState by remember { mutableStateOf<ChannelEditorState?>(null) }
+
+    val quickScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanned = result.data?.getStringExtra(QrScanActivity.EXTRA_QR_CONTENT).orEmpty()
+            if (scanned.isNotBlank()) {
+                viewModel.pairAndroidRelayFromCode(scanned)
+            }
+        }
+    }
 
     fun navigateToTab(index: Int) {
         val target = index.coerceIn(0, AppTab.entries.lastIndex)
@@ -164,8 +181,8 @@ fun NotifyBridgeRoot(
                         onAddBark = {
                             editorState = ChannelEditorState(initialType = ChannelType.BARK)
                         },
-                        onAddAndroidRelay = {
-                            editorState = ChannelEditorState(initialType = ChannelType.ANDROID_RELAY)
+                        onScanPairAndroid = {
+                            quickScanLauncher.launch(Intent(context, QrScanActivity::class.java))
                         },
                         onAddWebhook = {
                             editorState = ChannelEditorState(initialType = ChannelType.WEBHOOK)

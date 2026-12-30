@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.notifybridge.app.NotifyBridgeApp
+import com.notifybridge.app.core.model.AndroidRelayConfig
 import com.notifybridge.app.core.model.AppSettings
 import com.notifybridge.app.core.model.ChannelConfig
+import com.notifybridge.app.core.model.ChannelType
 import com.notifybridge.app.core.model.DeliveryLog
 import com.notifybridge.app.core.model.ExportConfig
 import com.notifybridge.app.core.model.FilterMode
@@ -221,6 +223,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         relayReceiver.reconnectNow(updated)
         showMessage("已发起重新连接")
+    }
+
+    /** 扫接收端二维码后一键创建/更新「安卓跨网互传」通道并自动发一条测试通知验证连通。 */
+    fun pairAndroidRelayFromCode(rawCode: String) {
+        val parsed = RelayCrypto.decodePairingCode(rawCode).getOrElse { err ->
+            showMessage("配对失败：${err.message ?: "二维码格式无效"}")
+            return
+        }
+        val existing = channels.value.firstOrNull {
+            it.type == ChannelType.ANDROID_RELAY && it.relay?.topic == parsed.topic
+        }
+        val channelName = parsed.deviceName.ifBlank { existing?.name ?: "另一台安卓手机" }
+        val config = ChannelConfig(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            name = channelName,
+            type = ChannelType.ANDROID_RELAY,
+            enabled = true,
+            packageFilterMode = existing?.packageFilterMode ?: FilterMode.ALL,
+            filteredPackages = existing?.filteredPackages ?: emptySet(),
+            bark = null,
+            relay = AndroidRelayConfig(
+                serverUrl = parsed.serverUrl,
+                topic = parsed.topic,
+                secretKey = parsed.secretKey,
+                showDeviceNameInTitle = existing?.relay?.showDeviceNameInTitle ?: true,
+                showAppNameInTitle = existing?.relay?.showAppNameInTitle ?: true,
+                otpAutoExtract = existing?.relay?.otpAutoExtract ?: true,
+            ),
+            webhook = null,
+        )
+        repository.saveChannel(config)
+        showMessage("已配对「$channelName」，正在发送验证通知…")
+
+        viewModelScope.launch {
+            _testingChannelId.value = config.id
+            try {
+                val result = dispatcher.testChannel(config)
+                if (result.success) {
+                    showMessage("扫码配对成功！「$channelName」已连通（${result.latencyMs}ms）")
+                } else {
+                    val reason = result.errorMessage ?: result.statusCode?.let { "HTTP $it" } ?: "网络异常"
+                    showMessage("已保存配对「$channelName」，但连通测试失败：$reason")
+                }
+            } catch (e: Exception) {
+                showMessage("已保存配对「$channelName」，测试异常：${e.message ?: "未知错误"}")
+            } finally {
+                _testingChannelId.value = null
+            }
+        }
     }
 
     fun updateFilterSettings(transform: (AppSettings) -> AppSettings) {

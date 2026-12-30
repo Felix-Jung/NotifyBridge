@@ -11,6 +11,7 @@ import com.notifybridge.app.core.util.TemplateRenderer
 import com.notifybridge.app.core.util.WebhookPresets
 import com.notifybridge.app.service.ReceivedNotificationPoster
 import com.notifybridge.app.service.RelayReceiverManager
+import com.notifybridge.app.util.QrCodeHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,11 +63,23 @@ class AndroidRelayTest {
             generated.serverUrl,
             generated.topic,
             generated.secretKey,
+            deviceName = "主力小米14",
         ).getOrThrow()
         assertTrue(code.startsWith(RelayCrypto.PAIRING_PREFIX))
 
         val decoded = RelayCrypto.decodePairingCode(code).getOrThrow()
-        assertEquals(generated, decoded)
+        assertEquals(generated.copy(deviceName = "主力小米14"), decoded)
+
+        // End-to-end QR matrix encode -> pixel render -> ZXing QR decode round-trip
+        val matrix = QrCodeHelper.encodeQrMatrix(code, sizePx = 420)!!
+        val pixels = IntArray(matrix.width * matrix.height) { idx ->
+            val x = idx % matrix.width
+            val y = idx / matrix.width
+            if (matrix[x, y]) 0xFF0F172A.toInt() else 0xFFFFFFFF.toInt()
+        }
+        val scannedText = QrCodeHelper.decodeQrFromPixels(pixels, matrix.width, matrix.height)
+        assertEquals(code, scannedText)
+        assertEquals("主力小米14", RelayCrypto.decodePairingCode(scannedText!!).getOrThrow().deviceName)
 
         assertEquals(
             "wss://ntfy.example.com/sub/${generated.topic}/ws?since=abc123",

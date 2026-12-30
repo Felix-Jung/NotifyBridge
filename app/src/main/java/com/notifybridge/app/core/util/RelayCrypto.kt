@@ -16,6 +16,7 @@ data class RelayPairingPayload(
     val s: String = DEFAULT_RELAY_SERVER_URL,
     val t: String,
     val k: String,
+    val n: String = "",
 )
 
 @Serializable
@@ -41,6 +42,7 @@ data class RelayPairingConfig(
     val serverUrl: String,
     val topic: String,
     val secretKey: String,
+    val deviceName: String = "",
 )
 
 /**
@@ -115,7 +117,12 @@ object RelayCrypto {
         return null
     }
 
-    fun encodePairingCode(serverUrl: String, topic: String, secretKey: String): Result<String> = runCatching {
+    fun encodePairingCode(
+        serverUrl: String,
+        topic: String,
+        secretKey: String,
+        deviceName: String = "",
+    ): Result<String> = runCatching {
         val normalized = normalizeServerUrl(serverUrl)
             ?: error("中继服务器地址无效：$serverUrl")
         val cleanTopic = topic.trim()
@@ -123,7 +130,12 @@ object RelayCrypto {
         validateKey(secretKey)?.let { error(it) }
 
         val payloadJson = json.encodeToString(
-            RelayPairingPayload(s = normalized, t = cleanTopic, k = secretKey),
+            RelayPairingPayload(
+                s = normalized,
+                t = cleanTopic,
+                k = secretKey,
+                n = deviceName.trim().take(32),
+            ),
         )
         val encoded = Base64.getUrlEncoder()
             .withoutPadding()
@@ -152,6 +164,7 @@ object RelayCrypto {
             serverUrl = normalized,
             topic = cleanTopic,
             secretKey = payload.k,
+            deviceName = payload.n.trim(),
         )
     }
 

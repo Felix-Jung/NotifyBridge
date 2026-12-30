@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,7 +65,7 @@ fun ChannelsScreen(
     channels: List<ChannelConfig>,
     testingChannelId: String?,
     onAddBark: () -> Unit,
-    onAddAndroidRelay: () -> Unit,
+    onScanPairAndroid: () -> Unit,
     onAddWebhook: () -> Unit,
     onEditChannel: (ChannelConfig) -> Unit,
     onDeleteChannel: (ChannelConfig) -> Unit,
@@ -131,7 +132,7 @@ fun ChannelsScreen(
                             .weight(1f)
                             .height(46.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onAddAndroidRelay),
+                            .clickable(onClick = onScanPairAndroid),
                         shape = RoundedCornerShape(999.dp),
                         color = c.cardSurface,
                         shadowElevation = if (c.isDark) 0.dp else 2.dp,
@@ -143,14 +144,14 @@ fun ChannelsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PhoneAndroid,
+                                imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = null,
                                 tint = c.successText,
                                 modifier = Modifier.size(17.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "安卓跨网互传",
+                                text = "扫码配对安卓",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = c.textPrimary,
                                 maxLines = 1,
@@ -233,7 +234,7 @@ fun ChannelsScreen(
                             color = c.textPrimary,
                         )
                         Text(
-                            text = "发往 iPhone 推荐用 Bark；发往另一台安卓机可直接用「安卓跨网互传」（粘贴配对码即连，端到端加密），或在 Webhook 里一键套用飞书 / 钉钉 / 企业微信机器人模板。",
+                            text = "发往 iPhone 推荐用 Bark；发往另一台安卓机直接点「扫码配对安卓」扫对方二维码即可自动连上，或在 Webhook 里一键套用飞书 / 钉钉 / 企业微信机器人模板。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textSecondary,
                         )
@@ -251,8 +252,8 @@ fun ChannelsScreen(
                             ) {
                                 Text("添加 Bark")
                             }
-                            TextButton(onClick = onAddAndroidRelay) {
-                                Text("安卓互传", color = c.successText)
+                            TextButton(onClick = onScanPairAndroid) {
+                                Text("扫码配对", color = c.successText)
                             }
                             TextButton(onClick = onAddWebhook) {
                                 Text("机器人模板", color = c.textSecondary)

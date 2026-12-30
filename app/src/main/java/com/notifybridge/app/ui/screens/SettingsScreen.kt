@@ -8,6 +8,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,10 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.notifybridge.app.core.model.AppSettings
 import com.notifybridge.app.core.model.ExportConfig
 import com.notifybridge.app.core.model.FilterMode
@@ -74,6 +80,7 @@ import com.notifybridge.app.ui.components.AppPickerDialog
 import com.notifybridge.app.ui.theme.BentoCard
 import com.notifybridge.app.ui.theme.BentoDivider
 import com.notifybridge.app.ui.theme.FloatingNavBottomPadding
+import com.notifybridge.app.ui.theme.LiquidDialogSurface
 import com.notifybridge.app.ui.theme.StatusPill
 import com.notifybridge.app.ui.theme.bentoDialogTextFieldColors
 import com.notifybridge.app.ui.theme.bentoSwitchColors
@@ -82,6 +89,7 @@ import com.notifybridge.app.ui.theme.bridgeColors
 import com.notifybridge.app.util.DeviceInfoHelper
 import com.notifybridge.app.util.InstalledAppInfo
 import com.notifybridge.app.util.PermissionHelper
+import com.notifybridge.app.util.QrCodeHelper
 import com.notifybridge.app.util.RomKeepAliveTip
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -118,17 +126,27 @@ fun SettingsScreen(
     var receiveServerText by remember(settings.receiveServerUrl) {
         mutableStateOf(settings.receiveServerUrl.ifBlank { DEFAULT_RELAY_SERVER_URL })
     }
-    val pairingCode = remember(settings.receiveServerUrl, settings.receiveTopic, settings.receiveSecretKey) {
+    val pairingCode = remember(
+        settings.receiveServerUrl,
+        settings.receiveTopic,
+        settings.receiveSecretKey,
+        effectiveDeviceName,
+    ) {
         if (settings.receiveTopic.isNotBlank() && settings.receiveSecretKey.isNotBlank()) {
             RelayCrypto.encodePairingCode(
-                settings.receiveServerUrl.ifBlank { DEFAULT_RELAY_SERVER_URL },
-                settings.receiveTopic,
-                settings.receiveSecretKey,
+                serverUrl = settings.receiveServerUrl.ifBlank { DEFAULT_RELAY_SERVER_URL },
+                topic = settings.receiveTopic,
+                secretKey = settings.receiveSecretKey,
+                deviceName = effectiveDeviceName,
             ).getOrNull()
         } else {
             null
         }
     }
+    val pairingQrBitmap = remember(pairingCode) {
+        pairingCode?.let { QrCodeHelper.generateQrBitmap(it, sizePx = 640)?.asImageBitmap() }
+    }
+    var showQrZoomDialog by remember { mutableStateOf(false) }
     var showResetPairingConfirm by remember { mutableStateOf(false) }
 
     var dedupeText by remember(settings.dedupeWindowSeconds) {
@@ -457,25 +475,39 @@ fun SettingsScreen(
                             }
 
                             pairingCode?.let { code ->
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = "本机配对码（复制到发件手机的「安卓跨网互传」通道）",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = c.textSecondary,
-                                    )
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = c.innerSurface,
-                                    ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    pairingQrBitmap?.let { qrImg ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .size(204.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .clickable { showQrZoomDialog = true },
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = Color.White,
+                                            shadowElevation = if (c.isDark) 0.dp else 3.dp,
+                                            border = BorderStroke(1.dp, c.cardBorder),
+                                        ) {
+                                            Image(
+                                                bitmap = qrImg,
+                                                contentDescription = "本机配对二维码",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(12.dp),
+                                            )
+                                        }
                                         Text(
-                                            text = code,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                            color = c.textPrimary,
-                                            maxLines = 2,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            text = "另一台安卓打开「通道 → 扫码配对安卓」扫一下即连上（点击二维码可放大）",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textSecondary,
+                                            textAlign = TextAlign.Center,
                                         )
                                     }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -483,7 +515,7 @@ fun SettingsScreen(
                                         Button(
                                             onClick = {
                                                 copyToClipboard(context, "NotifyBridge 配对码", code)
-                                                onShowMessage("配对码已复制，请到发件手机粘贴绑定")
+                                                onShowMessage("配对码已复制，也可直接让对方扫码绑定")
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
@@ -1024,6 +1056,86 @@ fun SettingsScreen(
                                     color = c.textPrimary,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQrZoomDialog && pairingQrBitmap != null && pairingCode != null) {
+        Dialog(onDismissRequest = { showQrZoomDialog = false }) {
+            LiquidDialogSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = "$effectiveDeviceName · 接收配对码",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.textPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Surface(
+                        modifier = Modifier.size(264.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                    ) {
+                        Image(
+                            bitmap = pairingQrBitmap,
+                            contentDescription = "本机配对二维码大图",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(14.dp),
+                        )
+                    }
+                    Text(
+                        text = "在发件安卓机点击「通道 → 扫码配对安卓」对准扫描即可一步连上",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    copyToClipboard(context, "NotifyBridge 配对码", pairingCode)
+                                    onShowMessage("配对码已复制")
+                                },
+                            shape = RoundedCornerShape(999.dp),
+                            color = c.innerSurface,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("复制口令", style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
+                            }
+                        }
+                        Button(
+                            onClick = { showQrZoomDialog = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.heroActionContainer,
+                                contentColor = c.heroActionContent,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        ) {
+                            Text("关闭", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
