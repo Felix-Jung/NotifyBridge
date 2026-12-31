@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -21,16 +23,24 @@ android {
     }
 
     signingConfigs {
-        val ksPath = System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-        val ksPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-        val keyAliasEnv = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-        val keyPasswordEnv = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-        if (ksPath != null && ksPassword != null && keyAliasEnv != null && keyPasswordEnv != null && file(ksPath).exists()) {
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        fun signingProp(envKey: String, propKey: String): String? =
+            System.getenv(envKey)?.takeIf { it.isNotBlank() }
+                ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+        val ksPath = signingProp("RELEASE_KEYSTORE_PATH", "release.keystore.path")
+        val ksPassword = signingProp("RELEASE_KEYSTORE_PASSWORD", "release.keystore.password")
+        val keyAliasVal = signingProp("RELEASE_KEY_ALIAS", "release.key.alias")
+        val keyPasswordVal = signingProp("RELEASE_KEY_PASSWORD", "release.key.password")
+        if (ksPath != null && ksPassword != null && keyAliasVal != null && keyPasswordVal != null && file(ksPath).exists()) {
             create("release") {
                 storeFile = file(ksPath)
                 storePassword = ksPassword
-                keyAlias = keyAliasEnv
-                keyPassword = keyPasswordEnv
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
             }
         }
     }
